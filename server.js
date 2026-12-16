@@ -1,23 +1,18 @@
 
 const express = require("express");
-const OpenAI = require("openai");
 
 const app = express();
 
 app.use(express.json({ limit: "1mb" }));
 app.use(express.static(__dirname));
 
-const openai = new OpenAI({
-  apiKey: process.env.OPENAI_API_KEY
-});
-
 app.post("/api/chat", async (req, res) => {
   try {
     const { message, history = [] } = req.body;
 
-    if (!process.env.OPENAI_API_KEY) {
+    if (!process.env.GEMINI_API_KEY) {
       return res.status(500).json({
-        error: "OpenAI API key is not configured."
+        error: "Gemini API key is not configured."
       });
     }
 
@@ -27,26 +22,42 @@ app.post("/api/chat", async (req, res) => {
       });
     }
 
+    const { GoogleGenAI } = await import("@google/genai");
+
+    const ai = new GoogleGenAI({
+      apiKey: process.env.GEMINI_API_KEY
+    });
+
     const safeHistory = Array.isArray(history)
-      ? history.slice(-10).filter(item =>
-          item &&
-          ["user", "assistant"].includes(item.role) &&
-          typeof item.content === "string"
-        )
+      ? history.slice(-10)
+          .filter(item =>
+            item &&
+            ["user", "assistant"].includes(item.role) &&
+            typeof item.content === "string"
+          )
+          .map(item => ({
+            role: item.role === "assistant" ? "model" : "user",
+            parts: [{ text: item.content }]
+          }))
       : [];
 
-    const response = await openai.responses.create({
-      model: "gpt-4.1-mini",
-      instructions:
-        "You are Mochi, a friendly and helpful AI assistant. Answer questions clearly. Support Hindi, English and other languages. Help with education, coding, maths, science and general knowledge.",
-      input: [
+    const response = await ai.models.generateContent({
+      model: "gemini-2.5-flash",
+      contents: [
         ...safeHistory,
-        { role: "user", content: message.trim() }
-      ]
+        {
+          role: "user",
+          parts: [{ text: message.trim() }]
+        }
+      ],
+      config: {
+        systemInstruction:
+          "You are Mochi, a friendly and helpful AI assistant. Answer clearly. Support Hindi, English and other languages. Help with education, coding, maths, science and general knowledge."
+      }
     });
 
     res.json({
-      reply: response.output_text || "Sorry, please try again."
+      reply: response.text || "Sorry, please try again."
     });
 
   } catch (error) {
@@ -63,3 +74,4 @@ const PORT = process.env.PORT || 3000;
 app.listen(PORT, "0.0.0.0", () => {
   console.log("Mochi Chat is running on port " + PORT);
 });
+
